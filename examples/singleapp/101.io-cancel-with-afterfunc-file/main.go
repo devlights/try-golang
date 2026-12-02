@@ -85,10 +85,10 @@ func run(pCtx context.Context) error {
 	// 読み込み
 	var (
 		n   int
-		buf = make([]byte, 1)
+		buf [1]byte
 	)
 	for {
-		n, err = pr.Read(buf)
+		n, err = pr.Read(buf[:])
 
 		switch {
 		case err == nil:
