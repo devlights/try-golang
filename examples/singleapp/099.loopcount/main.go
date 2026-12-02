@@ -10,7 +10,7 @@ func main() {
 	// 以下の２つは同じことになる
 	//
 	{
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			fmt.Println(i + 1)
 		}
 	}
@@ -31,13 +31,13 @@ func main() {
 		// ビット反転は他の言語（例えばC言語やPython)では ~i となる。
 		// 普通に i+1 と書く方が分かりやすいし一目瞭然なのは言うまでもない。
 		//
-		for i := 0; i < 5; i++ {
+		for i := range 5 {
 			fmt.Println(-^i)
 		}
 	}
 	fmt.Println("----------------------")
 	{
-		for i := 0; i < 10; i++ {
+		for i := range 10 {
 			ans := strings.Repeat("Fizz", i%3/2) + strings.Repeat("Buzz", i%5/4)
 			if ans != "" {
 				fmt.Println(ans)
