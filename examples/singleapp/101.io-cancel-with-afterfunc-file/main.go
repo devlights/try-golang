@@ -60,7 +60,8 @@ func run(pCtx context.Context) error {
 	go func() {
 		var (
 			t   = time.NewTicker(200 * time.Millisecond)
-			buf = make([]byte, 1)
+			n   int
+			buf [1]byte
 		)
 		defer t.Stop()
 
@@ -69,15 +70,15 @@ func run(pCtx context.Context) error {
 			case <-ioDone:
 				return
 			case <-t.C:
-				if _, err = file.Read(buf); err != nil {
+				if n, err = file.Read(buf[:]); err != nil {
 					log.Println("[Tick] read error:", err)
 				}
 
-				if _, err = pw.Write(buf); err != nil {
+				if _, err = pw.Write(buf[:n]); err != nil {
 					log.Println("[Write] write error:", err)
 				}
 
-				log.Printf("[Write] %v", string(buf))
+				log.Printf("[Write] %v", string(buf[:]))
 			}
 		}
 	}()
