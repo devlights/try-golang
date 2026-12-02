@@ -96,7 +96,7 @@ func run(pCtx context.Context) error {
 			if n > 0 {
 				log.Printf("[Read ] %v", string(buf[:n]))
 			}
-		case err == io.EOF:
+		case errors.Is(err, io.EOF):
 			log.Println("[Read ] EOF")
 			return nil
 		case errors.Is(err, os.ErrDeadlineExceeded):
