@@ -7,8 +7,60 @@ import (
 	"io"
 	"log"
 	"os"
+	"sync"
 	"time"
 )
+
+type File struct {
+	f *os.File
+	r *os.File
+	w *os.File
+}
+
+func open(p string) (*File, error) {
+	var (
+		f   *os.File
+		err error
+	)
+	if f, err = os.Open(p); err != nil {
+		return nil, err
+	}
+
+	var (
+		r *os.File
+		w *os.File
+	)
+	if r, w, err = os.Pipe(); err != nil {
+		return nil, err
+	}
+
+	return &File{f: f, r: r, w: w}, nil
+}
+
+func (f *File) Fread(p []byte) (n int, err error) {
+	return f.f.Read(p)
+}
+
+func (f *File) Read(p []byte) (n int, err error) {
+	return f.r.Read(p)
+}
+
+func (f *File) Write(p []byte) (n int, err error) {
+	return f.w.Write(p)
+}
+
+func (f *File) Close() error {
+	var (
+		err error
+	)
+	errors.Join(err, f.w.Close(), f.r.Close(), f.f.Close())
+
+	return err
+}
+
+func (f *File) Cancel() {
+	_ = f.r.SetReadDeadline(time.Now())
+}
 
 func main() {
 	log.SetFlags(log.Lmicroseconds)
@@ -25,71 +77,86 @@ func main() {
 }
 
 func run(pCtx context.Context) error {
-	// １秒でタイムアウト
 	var (
 		ctx, cxl = context.WithTimeout(pCtx, 1*time.Second)
 	)
 	defer cxl()
 
-	// ファイルを開き、パイプを用意（通常ファイルではDeadlineを設定できないため）
 	var (
-		file   *os.File
-		pr, pw *os.File
-		ioDone = make(chan struct{})
-		err    error
+		file *File
+		err  error
 	)
-	if file, err = os.Open("main.go"); err != nil {
+	if file, err = open("main.go"); err != nil {
 		return err
 	}
-	defer file.Close()
-
-	if pr, pw, err = os.Pipe(); err != nil {
-		return err
-	}
-	defer pr.Close()
-	defer pw.Close()
+	defer func() { _ = file.Close() }()
 
 	// AfterFuncでI/Oをキャンセルするように設定
 	context.AfterFunc(ctx, func() {
-		close(ioDone)
-		_ = pr.SetReadDeadline(time.Now())
+		file.Cancel()
 		log.Println("[context.AfterFunc] I/O Cancel")
 	})
 
-	// 書き込み
-	go func() {
-		var (
-			t   = time.NewTicker(200 * time.Millisecond)
-			n   int
-			buf [1]byte
-		)
-		defer t.Stop()
+	var (
+		errs = make(chan error, 2)
+		wg   sync.WaitGroup
+	)
+	wg.Go(func() {
+		errs <- write(ctx, file)
+	})
+	wg.Go(func() {
+		errs <- read(ctx, file)
+	})
 
-		for {
-			select {
-			case <-ioDone:
-				return
-			case <-t.C:
-				if n, err = file.Read(buf[:]); err != nil {
-					log.Println("[Tick] read error:", err)
-				}
+	wg.Wait()
+	close(errs)
 
-				if _, err = pw.Write(buf[:n]); err != nil {
-					log.Println("[Write] write error:", err)
-				}
+	for e := range errs {
+		err = errors.Join(err, e)
+	}
 
-				log.Printf("[Write] %v", string(buf[:]))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func write(ctx context.Context, file *File) error {
+	var (
+		t   = time.NewTicker(200 * time.Millisecond)
+		n   int
+		buf [1]byte
+		err error
+	)
+	defer t.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			if n, err = file.Fread(buf[:]); err != nil {
+				return fmt.Errorf("[Tick] read error: %w", err)
 			}
-		}
-	}()
 
-	// 読み込み
+			if _, err = file.Write(buf[:n]); err != nil {
+				return fmt.Errorf("[Write] write error: %w", err)
+			}
+
+			log.Printf("[Write] %v", string(buf[:]))
+		}
+	}
+}
+
+func read(ctx context.Context, file *File) error {
 	var (
 		n   int
 		buf [1]byte
+		err error
 	)
 	for {
-		n, err = pr.Read(buf[:])
+		n, err = file.Read(buf[:])
 
 		switch {
 		case err == nil:
@@ -101,7 +168,6 @@ func run(pCtx context.Context) error {
 			return nil
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			if ctxErr := ctx.Err(); ctxErr != nil {
-				// I/O がキャンセルされた
 				log.Println("[Read ] I/O Cancel")
 				return nil
 			}
