@@ -5,9 +5,16 @@ version: '3'
 tasks:
   default:
     cmds:
+      - task: run0
       - task: run1
       - task: run2
       - task: run3
+  run0:
+    cmds:
+      - go test -v .
+      - defer: go clean -testcache
+    ignore_error: true
+    internal: true
   run1:
     cmds:
       - go test -v -buildvcs .
