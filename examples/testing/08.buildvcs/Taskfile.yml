@@ -1,0 +1,26 @@
+# https://taskfile.dev
+
+version: '3'
+
+tasks:
+  default:
+    cmds:
+      - task: run1
+      - task: run2
+      - task: run3
+  run1:
+    cmds:
+      - go test -v -buildvcs .
+      - defer: go clean -testcache
+    internal: true
+  run2:
+    cmds:
+      - go test -v -buildvcs -run '^TestVCSInfo$' .
+      - defer: go clean -testcache
+    internal: true
+  run3:
+    cmds:
+      - go test -v -buildvcs main_test.go
+      - defer: go clean -testcache
+    ignore_error: true
+    internal: true
